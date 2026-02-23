@@ -1,0 +1,22 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "celeste-loop"
+version = "1.0.0"
+description = "Repo-agnostic human-in-the-loop orchestration CLI"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "typer>=0.12.0",
+  "rich>=13.0.0",
+  "pyyaml>=6.0.0",
+  "jinja2>=3.1.0",
+]
+
+[project.scripts]
+celeste-loop = "tools.celeste_loop.cli:app"
+
+[tool.setuptools]
+packages = ["tools", "tools.celeste_loop"]

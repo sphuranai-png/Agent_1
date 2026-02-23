@@ -1,0 +1,18 @@
+# Legacy Triage Plan Prompt
+
+- run_id: {{ run_id }}
+- task_id: {{ task_id }}
+- prev_task_id: {{ prev_task_id }}
+- branch: {{ branch }}
+- head_commit: {{ head_commit }}
+
+## Objective
+
+Create a minimal-risk triage plan for legacy behavior and uncertain regressions.
+
+## Suggested Approach
+
+1. Reproduce baseline behavior.
+2. Isolate likely fault domains.
+3. Propose smallest safe remediation path.
+4. Define validation and rollback criteria.

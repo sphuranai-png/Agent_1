@@ -1,0 +1,19 @@
+# Reviewer Audit Prompt
+
+- run_id: {{ run_id }}
+- task_id: {{ task_id }}
+- prev_task_id: {{ prev_task_id }}
+- branch: {{ branch }}
+- head_commit: {{ head_commit }}
+
+## Review Focus
+
+1. Validate correctness against task requirements.
+2. Identify regressions and edge-case risks.
+3. Confirm tests and gating evidence are sufficient.
+
+## Evidence Inputs
+
+- Review bundle markdown
+- Test result summaries
+- Relevant diff excerpt

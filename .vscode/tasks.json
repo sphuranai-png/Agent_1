@@ -1,0 +1,45 @@
+{
+  "version": "2.0.0",
+  "tasks": [
+    {
+      "label": "celeste: init",
+      "type": "shell",
+      "command": "celeste-loop init"
+    },
+    {
+      "label": "celeste: task start",
+      "type": "shell",
+      "command": "celeste-loop task start <TASK_ID> --prev <PREV_TASK_ID>"
+    },
+    {
+      "label": "celeste: plan",
+      "type": "shell",
+      "command": "celeste-loop plan"
+    },
+    {
+      "label": "celeste: test baseline",
+      "type": "shell",
+      "command": "celeste-loop test baseline"
+    },
+    {
+      "label": "celeste: test sanity",
+      "type": "shell",
+      "command": "celeste-loop test sanity"
+    },
+    {
+      "label": "celeste: gate status",
+      "type": "shell",
+      "command": "celeste-loop gate status"
+    },
+    {
+      "label": "celeste: bundle review",
+      "type": "shell",
+      "command": "celeste-loop bundle review"
+    },
+    {
+      "label": "celeste: close",
+      "type": "shell",
+      "command": "celeste-loop close"
+    }
+  ]
+}

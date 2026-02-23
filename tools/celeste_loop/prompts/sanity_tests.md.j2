@@ -1,0 +1,23 @@
+# Sanity Test Prompt
+
+- run_id: {{ run_id }}
+- task_id: {{ task_id }}
+- timestamp: {{ timestamp }}
+
+## Objective
+
+Define and execute sanity checks for touched behavior before broad validation.
+
+## Current Changed Files
+
+{% if changed_files %}
+{% for file in changed_files %}
+- {{ file }}
+{% endfor %}
+{% else %}
+- (none)
+{% endif %}
+
+## Output
+
+Produce a concise list of sanity checks and expected outcomes.

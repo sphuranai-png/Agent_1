@@ -1,0 +1,28 @@
+# Implementation Prompt
+
+- run_id: {{ run_id }}
+- task_id: {{ task_id }}
+- prev_task_id: {{ prev_task_id }}
+- branch: {{ branch }}
+- head_commit: {{ head_commit }}
+- timestamp: {{ timestamp }}
+
+## Scope
+
+Implement the next task increment with minimal, verifiable changes.
+
+## Constraints
+
+- Keep changes focused to task scope.
+- Do not auto-commit.
+- Do not auto-apply generated patches.
+
+## Changed Files Snapshot
+
+{% if changed_files %}
+{% for file in changed_files %}
+- {{ file }}
+{% endfor %}
+{% else %}
+- (none)
+{% endif %}

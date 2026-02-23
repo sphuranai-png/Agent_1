@@ -1,0 +1,2 @@
+[console_scripts]
+celeste-loop = tools.celeste_loop.cli:app
