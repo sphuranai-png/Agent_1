@@ -46,7 +46,7 @@ def evaluate_gates(root: Path, run_data: dict[str, Any], config: dict[str, Any])
     elif phase_required and phase_status != "green":
         next_action = "Run: celeste-loop test gate"
     else:
-        next_action = "Run: celeste-loop bundle review (or close if review complete)"
+        next_action = "Run: celeste-loop loop4 review (or close if loop4 greenlighted)"
 
     close_ready = baseline_status == "green"
     if require_sanity:
@@ -65,3 +65,11 @@ def evaluate_gates(root: Path, run_data: dict[str, Any], config: dict[str, Any])
         "next_action": next_action,
         "close_ready": close_ready,
     }
+
+
+def check_loop4_greenlit(state: dict[str, Any]) -> bool:
+    """Return True if the latest Loop 4 decision was 'green'."""
+    decisions = state.get("loop4", {}).get("decisions", [])
+    if not decisions:
+        return False
+    return decisions[-1].get("routing") == "green"

@@ -8,9 +8,40 @@ from .contracts import SCHEMA_VERSION
 from .util import now_iso, read_json, runtime_root, write_json
 
 
+def _default_backlog() -> dict[str, Any]:
+    return {"path": None, "cursor": None, "tasks": []}
+
+
+def _default_active_task() -> dict[str, Any]:
+    return {"id": None, "prev_id": None, "status": None}
+
+
+def _default_loop1() -> dict[str, Any]:
+    return {"planning_report_path": None, "scoping_prompt_path": None, "completed_at": None}
+
+
+def _default_loop2() -> dict[str, Any]:
+    return {"prompt_queue": [], "prompt_queue_path": None, "promptbuilder_prompt_path": None, "completed_at": None}
+
+
+def _default_loop3() -> dict[str, Any]:
+    return {"current_prompt_id": None, "runs": []}
+
+
+def _default_loop4() -> dict[str, Any]:
+    return {"decisions": []}
+
+
 DEFAULT_STATE: dict[str, Any] = {
     "schema_version": SCHEMA_VERSION,
     "current_run_id": None,
+    "backlog": _default_backlog(),
+    "active_task": _default_active_task(),
+    "chunks": [],
+    "loop1": _default_loop1(),
+    "loop2": _default_loop2(),
+    "loop3": _default_loop3(),
+    "loop4": _default_loop4(),
     "runs": {},
 }
 
@@ -23,7 +54,26 @@ def load_state(root: Path | None = None) -> dict[str, Any]:
     state = read_json(state_path(root), DEFAULT_STATE.copy())
     state.setdefault("schema_version", SCHEMA_VERSION)
     state.setdefault("current_run_id", None)
+    state.setdefault("backlog", _default_backlog())
+    state.setdefault("active_task", _default_active_task())
+    state.setdefault("chunks", [])
+    state.setdefault("loop1", _default_loop1())
+    state.setdefault("loop2", _default_loop2())
+    state.setdefault("loop3", _default_loop3())
+    state.setdefault("loop4", _default_loop4())
     state.setdefault("runs", {})
+    # Ensure nested keys exist for loop dicts
+    for key, fn in (
+        ("backlog", _default_backlog),
+        ("active_task", _default_active_task),
+        ("loop1", _default_loop1),
+        ("loop2", _default_loop2),
+        ("loop3", _default_loop3),
+        ("loop4", _default_loop4),
+    ):
+        base = fn()
+        for subkey, subval in base.items():
+            state[key].setdefault(subkey, subval)
     return state
 
 
@@ -93,6 +143,13 @@ def recover_state(root: Path | None = None, run_id: str | None = None, clear_act
     repaired_state = {
         "schema_version": SCHEMA_VERSION,
         "current_run_id": selected_run,
+        "backlog": raw_state.get("backlog", _default_backlog()),
+        "active_task": raw_state.get("active_task", _default_active_task()),
+        "chunks": raw_state.get("chunks", []),
+        "loop1": raw_state.get("loop1", _default_loop1()),
+        "loop2": raw_state.get("loop2", _default_loop2()),
+        "loop3": raw_state.get("loop3", _default_loop3()),
+        "loop4": raw_state.get("loop4", _default_loop4()),
         "runs": repaired_runs,
     }
     return repaired_state
@@ -113,6 +170,16 @@ def ensure_default_state(root: Path | None = None) -> Path:
 
 def start_run(state: dict[str, Any], run_id: str, task_id: str, prev_task_id: str) -> None:
     state["current_run_id"] = run_id
+    # Update active_task
+    state["active_task"]["id"] = task_id
+    state["active_task"]["prev_id"] = prev_task_id
+    state["active_task"]["status"] = "started"
+    # Reset loop artifacts for new task
+    state["chunks"] = []
+    state["loop1"] = _default_loop1()
+    state["loop2"] = _default_loop2()
+    state["loop3"] = _default_loop3()
+    state["loop4"] = _default_loop4()
     runs = state.setdefault("runs", {})
     runs[run_id] = {
         "task_id": task_id,
@@ -124,6 +191,7 @@ def start_run(state: dict[str, Any], run_id: str, task_id: str, prev_task_id: st
             "gate": [],
         },
         "notes": [],
+        "prompt_runs": [],
     }
 
 
@@ -158,3 +226,157 @@ def add_test_result(
             "commands": commands,
         }
     )
+
+
+# ── Backlog helpers ──────────────────────────────────────────────────────────
+
+def set_backlog_path(state: dict[str, Any], path: str) -> None:
+    state["backlog"]["path"] = path
+
+
+def get_backlog_tasks(state: dict[str, Any]) -> list[dict[str, Any]]:
+    return list(state.get("backlog", {}).get("tasks", []))
+
+
+# ── Chunk helpers ─────────────────────────────────────────────────────────────
+
+def upsert_chunk(state: dict[str, Any], chunk_id: str, title: str, scope: str, dependencies: list[str]) -> None:
+    chunks: list[dict[str, Any]] = state.setdefault("chunks", [])
+    for chunk in chunks:
+        if chunk.get("chunk_id") == chunk_id:
+            chunk.update({"title": title, "scope": scope, "dependencies": dependencies})
+            return
+    chunks.append(
+        {
+            "chunk_id": chunk_id,
+            "title": title,
+            "scope": scope,
+            "dependencies": dependencies,
+            "status": "pending",
+        }
+    )
+
+
+# ── Loop 2 helpers ────────────────────────────────────────────────────────────
+
+def enqueue_prompt(state: dict[str, Any], prompt_id: str, chunk_id: str, sequence: int, path: str) -> None:
+    queue: list[dict[str, Any]] = state["loop2"].setdefault("prompt_queue", [])
+    queue.append(
+        {
+            "id": prompt_id,
+            "chunk_id": chunk_id,
+            "sequence": sequence,
+            "status": "pending",
+            "path": path,
+            "created_at": now_iso(),
+        }
+    )
+
+
+def next_pending_prompt(state: dict[str, Any]) -> dict[str, Any] | None:
+    queue: list[dict[str, Any]] = state.get("loop2", {}).get("prompt_queue", [])
+    sorted_queue = sorted(queue, key=lambda p: p.get("sequence", 0))
+    for item in sorted_queue:
+        if item.get("status") == "pending":
+            return item
+    return None
+
+
+def mark_prompt_implemented(state: dict[str, Any], prompt_id: str) -> bool:
+    queue: list[dict[str, Any]] = state.get("loop2", {}).get("prompt_queue", [])
+    for item in queue:
+        if item.get("id") == prompt_id:
+            item["status"] = "implemented"
+            item["implemented_at"] = now_iso()
+            return True
+    return False
+
+
+# ── Loop 3 helpers ────────────────────────────────────────────────────────────
+
+def add_loop3_run(state: dict[str, Any], prompt_id: str, run_id: str) -> dict[str, Any]:
+    run_record: dict[str, Any] = {
+        "prompt_id": prompt_id,
+        "run_id": run_id,
+        "started_at": now_iso(),
+        "completed_at": None,
+        "log_paths": [],
+        "diff_path": None,
+        "result_summary": None,
+        "tests": {
+            "baseline": [],
+            "sanity": [],
+            "gate": [],
+        },
+    }
+    state["loop3"].setdefault("runs", []).append(run_record)
+    state["loop3"]["current_prompt_id"] = prompt_id
+    return run_record
+
+
+def attach_test_result_to_current_prompt_run(
+    state: dict[str, Any],
+    tier: str,
+    result_path: str,
+    log_path: str,
+    exit_code: int,
+    duration_sec: float,
+    timestamp: str,
+) -> None:
+    current_prompt_id = state.get("loop3", {}).get("current_prompt_id")
+    if not current_prompt_id:
+        return
+
+    loop3_runs: list[dict[str, Any]] = state.get("loop3", {}).get("runs", [])
+    target_run: dict[str, Any] | None = None
+    for run_record in reversed(loop3_runs):
+        if run_record.get("prompt_id") == current_prompt_id:
+            target_run = run_record
+            break
+
+    if not target_run:
+        return
+
+    tests = target_run.setdefault("tests", {}).setdefault(tier, [])
+    tests.append(
+        {
+            "timestamp": timestamp,
+            "result_path": result_path,
+            "log_path": log_path,
+            "exit_code": exit_code,
+            "duration_sec": round(duration_sec, 3),
+        }
+    )
+    target_run.setdefault("log_paths", []).append(log_path)
+    target_run["result_summary"] = {
+        "latest_tier": tier,
+        "latest_exit_code": exit_code,
+        "updated_at": timestamp,
+    }
+
+
+# ── Loop 4 helpers ────────────────────────────────────────────────────────────
+
+def add_loop4_decision(
+    state: dict[str, Any],
+    routing: str,
+    reasons: str,
+    required_actions: str,
+    note_path: str,
+) -> None:
+    state["loop4"].setdefault("decisions", []).append(
+        {
+            "timestamp": now_iso(),
+            "routing": routing,  # loop1 | loop2 | loop3 | human | green
+            "reasons": reasons,
+            "required_actions": required_actions,
+            "note_path": note_path,
+        }
+    )
+
+
+def latest_loop4_decision(state: dict[str, Any]) -> dict[str, Any] | None:
+    decisions = state.get("loop4", {}).get("decisions", [])
+    if not decisions:
+        return None
+    return decisions[-1]

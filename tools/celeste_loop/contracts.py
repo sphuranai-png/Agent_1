@@ -14,6 +14,13 @@ CONFIG_SCHEMA_KEYS = {
 STATE_SCHEMA_KEYS = {
     "schema_version",
     "current_run_id",
+    "backlog",
+    "active_task",
+    "chunks",
+    "loop1",
+    "loop2",
+    "loop3",
+    "loop4",
     "runs",
 }
 
@@ -47,6 +54,8 @@ BUNDLE_REVIEW_SECTION_HEADINGS = [
     "## Diff Excerpt",
     "## Log Excerpts",
 ]
+
+LOOP4_ROUTING_VALUES = {"loop1", "loop2", "loop3", "human", "green"}
 
 
 def ensure_schema_version(payload: dict[str, Any]) -> dict[str, Any]:

@@ -1,208 +1,138 @@
-# Celeste Loop v1 — Architecture
+# Celeste Loop — 4-Loop Relay Architecture
 
-## 1) Glossary
+## 1) Purpose
 
-- **Agent 1 (CLI)**: The Celeste Loop orchestrator CLI. It coordinates workflow steps, prepares prompts, runs commands/tests, captures artifacts, enforces gates, and records decisions.
-- **Agent 2 (Planner)**: LLM prompt target for planning and implementation guidance. Produces plan output consumed by human.
-- **Agent 3 (Auditor)**: LLM prompt target for review/audit of implemented work and evidence.
-- **Agent 3b (Triage)**: LLM prompt target used conditionally when failures are broad/complex and a structured recovery plan is needed.
-- **Human**: Decision-maker and implementer. Confirms sequence, executes edits in VS Code/Copilot, can override gates with rationale.
-- **VS Code surface**: Human work environment where code changes and test fixes are performed.
-- **SUT (System Under Test)**: Target repository/project being worked on. Celeste Loop remains repo-agnostic and does not embed SUT logic.
+Celeste Loop is a **human-in-the-loop orchestrator CLI** for implementing roadmap tasks through a repeatable 4-loop relay process.
 
-## 2) High-level architecture
+- It manages state, routing, artifact generation, and gate checks.
+- It does **not** auto-apply patches.
+- It does **not** auto-commit.
+- It does **not** implement SUT business logic.
 
-### 2.1 Dumb orchestrator principle
+The **SUT (System Under Test)** is the repository being changed. Agent 1 is only the orchestration control plane.
 
-Celeste Loop v1 is a **workflow orchestrator**, not an autonomous coding agent.
+## 2) Canonical Roles
 
-- It **must not** auto-apply patches.
-- It **must not** auto-commit.
-- It **must not** reorder roadmap tasks.
-- It **must** stop at explicit human checkpoints for implementation and decisions.
+- **Agent 1 (CLI Orchestrator / Router)**
+  - owns command surface, state transitions, artifact plumbing, gate checks
+- **Loop 1 (Scoper / Chunker)**
+  - validates scope and prerequisites, creates chunk plan + planning report
+- **Loop 2 (Prompt Builder)**
+  - converts chunk plan into ordered implementation prompts + per-chunk tests
+- **Loop 3 (Executioner: Human + VS Code/Copilot)**
+  - executes prompt sequence, runs tests, bundles evidence
+- **Loop 4 (Auditor / Verifier / Router)**
+  - audits evidence, emits routing decision (`loop1|loop2|loop3|human|green`)
 
-### 2.2 Component breakdown and boundaries
-
-- **CLI Layer (`cli.py`)**: Command routing, argument parsing, user prompts, exit codes.
-- **Config Layer (`config.py`)**: Loads/validates YAML configuration and defaults.
-- **State Layer (`state.py`)**: Persists run/task state in JSON, enforces state transitions.
-- **Execution Layer (`runner.py`)**: Runs subprocess commands/tests, captures stdout/stderr and metadata.
-- **Git Layer (`git_ops.py`)**: Collects changed files, diffs, touched path summaries.
-- **Prompt Layer (`prompts.py`)**: Renders Jinja2 templates into prompt artifacts for planner/auditor/triage/sanity.
-- **Bundle Layer (`bundle.py`)**: Assembles paste-ready markdown bundles from artifacts.
-- **Gate Layer (`gatekeeper.py`)**: Evaluates baseline/sanity/phase gates and override rules.
-- **Shared Utilities (`util.py`)**: Path helpers, timestamping, truncation helpers, redaction primitives.
-
-### 2.3 End-to-end data flow
-
-1. Human starts task and confirms sequence.
-2. CLI renders Agent 2 planner prompt.
-3. Human implements in VS Code/Copilot.
-4. CLI runs tests and captures logs/results.
-5. CLI gathers git artifacts (diffs, changed files, touched paths).
-6. CLI builds Agent 3 audit (and optionally Agent 3b triage) bundle.
-7. Human submits bundle to LLM(s), records review note(s).
-8. Gatekeeper evaluates completion gates.
-9. If blocked/failing: triage loop repeats. If passing: close task/run with report.
+## 3) End-to-End Relay Flow
 
 ```mermaid
 flowchart LR
-    A[Human: task start] --> B[Agent 1 CLI: render planner prompt]
-    B --> C[Agent 2 Planner output]
-    C --> D[Human + VS Code/Copilot implementation]
-    D --> E[Agent 1: test execution + logs]
-    E --> F[Agent 1: collect git artifacts]
-    F --> G[Agent 1: build audit bundle]
-    G --> H[Agent 3 Auditor review]
-    H --> I{Gatekeeper}
-    I -->|pass| J[close + run report]
-    I -->|fail/uncertain| K[Agent 3b triage bundle]
-    K --> L[Human decision + next iteration]
-    L --> D
+  H[Human selects next task] --> L1[Loop 1: scope + chunk]
+  L1 --> L2[Loop 2: ordered prompts + tests]
+  L2 --> L3[Loop 3: implement + run tests + bundle]
+  L3 --> L4[Loop 4: audit + routing]
+  L4 -->|loop1| L1
+  L4 -->|loop2| L2
+  L4 -->|loop3| L3
+  L4 -->|human| H
+  L4 -->|green| N[Human closes + next task]
 ```
 
-## 3) Module decomposition
+## 4) Command Surface by Loop
 
-### `cli.py`
-**Owns**
-- Typer commands and options.
-- Rich terminal UX and command lifecycle.
-- Mapping command errors to user-facing exit codes.
+### Backlog / Task Selection
+- `celeste-loop backlog set --file <path>`
+- `celeste-loop task next`
+- `celeste-loop task start <TASK_ID> --prev <PREV_TASK_ID>`
 
-**Must not own**
-- Core gate logic, git parsing, or prompt template internals.
-- Direct schema business rules beyond argument validation.
+### Loop 1
+- `celeste-loop loop1 scope`
 
-### `config.py`
-**Owns**
-- Loading YAML config from repo root and optional overrides.
-- Defaults resolution and validation.
+### Loop 2
+- `celeste-loop loop2 build-prompts`
 
-**Must not own**
-- Runtime mutable state.
-- Command orchestration or subprocess execution.
+### Loop 3
+- `celeste-loop loop3 next-prompt`
+- `celeste-loop loop3 mark-implemented --prompt-id <id>`
+- `celeste-loop test baseline|sanity|gate`
+- `celeste-loop bundle run`
 
-### `state.py`
-**Owns**
-- Persistent JSON state for run/task lifecycle.
-- Atomic read/write helpers and transition checks.
+### Loop 4
+- `celeste-loop loop4 review`
+- `celeste-loop note loop4 --stdin`
+- `celeste-loop route status`
 
-**Must not own**
-- Rendering prompts or evaluating test gates.
+### Lifecycle
+- `celeste-loop status`
+- `celeste-loop recover`
+- `celeste-loop close [--override --reason ...]`
 
-### `git_ops.py`
-**Owns**
-- `git` subprocess calls for changed files, diffs, status, merge-base comparisons.
-- Touched path derivation and normalization.
+## 5) Runtime Artifacts
 
-**Must not own**
-- Decisions on passing/failing gates.
-- Template rendering or markdown bundle formatting policy.
+Runtime root: `.celeste-loop/` (must remain untracked in git)
 
-### `runner.py`
-**Owns**
-- Safe subprocess invocation with timeout, return-code capture, log materialization.
-- Command result records with timing/exit metadata.
+Per run: `.celeste-loop/runs/<run_id>/`
 
-**Must not own**
-- Git-specific parsing semantics.
-- Workflow decisions (when to run which tier).
+- Loop 1
+  - `LOOP1_SCOPING_PROMPT.md`
+  - `LOOP1_PLANNING_REPORT.md`
+- Loop 2
+  - `LOOP2_PROMPTBUILDER_PROMPT.md`
+  - `PROMPT_QUEUE.md`
+  - `prompts/CHUNK_<n>_<chunk_id>.md`
+- Loop 3
+  - `logs/*.log`
+  - `results/*.json`
+  - `bundles/run_<prompt_id>_<ts>/BUNDLE_RUN.md`
+- Loop 4
+  - `bundles/loop4_review_<ts>/LOOP4_REVIEW_BUNDLE.md`
+  - `PROMPT_LOOP4_REVIEW.md`
+  - `notes/loop4_<ts>.md`
+- Close
+  - `RUN_REPORT.md`
 
-### `bundle.py`
-**Owns**
-- Markdown bundle construction for planner/auditor/triage consumption.
-- Excerpting and truncation policy application for logs/diffs.
+## 6) State Model (Control Plane)
 
-**Must not own**
-- Running tests or invoking git directly.
-- Gate outcome decisions.
+Primary state file: `.celeste-loop/state.json`
 
-### `gatekeeper.py`
-**Owns**
-- Baseline/sanity/phase gate rule evaluation.
-- Conditional triage triggers and override recording requirements.
+Expected sections:
 
-**Must not own**
-- Executing tests or collecting artifacts.
-- Prompt text/template content.
+- `backlog` (`path`, `cursor`, `tasks`)
+- `active_task` (`id`, `prev_id`, `status`)
+- `chunks[]` (`chunk_id`, `title`, `scope`, `dependencies`, `status`)
+- `loop1` (`planning_report_path`, `scoping_prompt_path`, ...)
+- `loop2` (`prompt_queue[]`, `prompt_queue_path`, ...)
+- `loop3` (`current_prompt_id`, `runs[]`)
+- `loop4` (`decisions[]` with routing/reasons/required_actions)
+- `runs` (task-level run history and tiered tests)
 
-### `prompts.py`
-**Owns**
-- Jinja2 environment setup and template rendering.
-- Prompt context shaping from state/config/artifacts.
+## 7) Gate Evaluation
 
-**Must not own**
-- LLM API calls in v1.
-- Filesystem layout policy outside prompt outputs.
+Gatekeeper evaluates:
 
-### `util.py`
-**Owns**
-- Cross-cutting helpers (timestamps, file I/O wrappers, truncation, redaction, hashing).
+- baseline test status
+- sanity requirement + latest sanity status
+- phase gate requirement based on changed paths matching configured prefixes
+  - default prefixes include `policy/`, `grounding/`, `retrieval/`
+- loop4 greenlight status (`routing == green`)
 
-**Must not own**
-- Domain-specific workflow transitions.
+Close readiness is derived from required gates (and loop4 decision in CLI close flow).
 
-## 4) Runtime workspace design
+## 8) Safety Boundaries
 
-### 4.1 Workspace root
+- CLI may read git state/diff; it must not mutate git history.
+- CLI may generate prompts and reports; it must not edit product code automatically.
+- Humans remain approval authority for implementation and closure overrides.
+- Bundles redact common secret shapes (auth headers/tokens/api keys/password/secret patterns).
 
-Generated runtime workspace is `.celeste-loop/` at repo root and must be gitignored.
+## 9) Extension Strategy
 
-Suggested layout:
+Future additions should preserve these contracts:
 
-- `.celeste-loop/config.resolved.yaml`
-- `.celeste-loop/state/current_task.json`
-- `.celeste-loop/runs/<run_id>/`
-  - `meta.json`
-  - `sequence_confirmations.jsonl`
-  - `human_notes.jsonl`
-  - `commands/` (per-command result JSON + raw logs)
-  - `tests/` (tiered result JSON)
-  - `git/` (`changed_files.txt`, `diff.patch`, `touched_paths.json`)
-  - `prompts/` (rendered prompt files)
-  - `bundles/` (`audit_bundle.md`, `triage_bundle.md`, `sanity_bundle.md`)
-  - `gates/` (`gate_status.json`, `overrides.jsonl`)
-  - `reports/` (`run_report.md`)
+- state schema compatibility/versioning
+- prompt queue and routing decision semantics
+- bundle section structure expected by Loop 4 reviewers
+- gate result semantics consumed by `status`, `gate status`, and `close`
 
-### 4.2 Run directory structure and IDs
-
-- `run_id`: timestamp + short random suffix (`YYYYMMDD-HHMMSS-xxxx`).
-- One run directory per workflow iteration context; subsequent loops append new artifacts under same run or create child iteration folders by config policy.
-
-### 4.3 State transitions and immutability
-
-- State files are versioned with schema version fields.
-- `*.jsonl` logs are append-only (sequence confirmations, notes, overrides).
-- Raw logs (`stdout.log`, `stderr.log`) are append-only per command execution record.
-- Derived summaries can be rewritten (`latest` pointers), but raw evidence artifacts are immutable after write.
-
-## 5) Human checkpoints
-
-Mandatory stop points:
-
-1. **Task start confirmation**: Human confirms roadmap sequence and task target.
-2. **Post-planner implementation**: Human performs code changes in VS Code/Copilot.
-3. **Post-test review**: Human inspects failures and decides next action.
-4. **Post-auditor review note**: Human records auditor conclusions.
-5. **Gate override decision** (if needed): Human must provide explicit rationale.
-6. **Task close confirmation**: Human confirms completion/report closure.
-
-## 6) Extensibility plan
-
-### 6.1 Future capabilities
-
-- **LLM API integration**: Optional direct prompt submission while preserving current file-based prompts.
-- **CI mode**: Non-interactive execution profile with strict no-override or audited-override policies.
-- **VS Code extension**: Visual surface for run state, prompts, and gate status.
-
-### 6.2 Stable interfaces to preserve now
-
-Keep these contracts stable in v1:
-
-- Prompt context schema in `prompts.py` (keys and meaning).
-- Bundle markdown section contract (headings used by humans/LLMs).
-- Gate result JSON schema (for CLI/CI/extension compatibility).
-- Command result schema from `runner.py`.
-- State schema versioning strategy in `state.py`.
-
-This ensures internal refactors do not break downstream integrations when advanced modes are added later.
+Non-goal for Agent 1: embedding SUT-specific business logic (RAG/policy/grounding behavior). That remains in the SUT codebase.

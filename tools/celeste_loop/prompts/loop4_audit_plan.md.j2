@@ -1,0 +1,36 @@
+# Loop 4 — Deep Audit Plan
+
+You are the **Loop 4 Auditor** conducting a deep audit. A routing gap has been identified that requires a structured audit plan before resuming normal loop execution.
+
+## Context
+
+- **task_id:** {{ task_id }}
+- **run_id:** {{ run_id }}
+- **branch:** {{ branch }}
+- **timestamp:** {{ timestamp }}
+
+## Audit Scope
+
+Provide a structured audit plan covering:
+
+### 1. Gap Analysis
+- What specific gaps were identified in the previous review?
+- Which files and modules are implicated?
+
+### 2. Audit Steps
+List ordered steps to verify correctness:
+1. ...
+2. ...
+
+### 3. Evidence Required
+- What diffs, logs, or test results must be reviewed?
+- Which tests need to be written or extended?
+
+### 4. Acceptance Criteria
+Define what "done" looks like for this audit:
+- [ ] All gaps addressed
+- [ ] Tests pass
+- [ ] Routing decision can be changed to `green`
+
+### 5. Routing Outcome
+After completing the audit plan, re-run: `celeste-loop loop4 review`

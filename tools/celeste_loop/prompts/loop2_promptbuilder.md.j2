@@ -1,0 +1,69 @@
+# Loop 2 — Prompt Builder
+
+You are the **Loop 2 Prompt Builder**. Your job is to read the Loop 1 planning report and chunk list, then produce **one ordered implementation prompt per chunk**.
+
+## Task Context
+
+- **task_id:** {{ task_id }}
+- **prev_task_id:** {{ prev_task_id }}
+- **run_id:** {{ run_id }}
+- **branch:** {{ branch }}
+- **timestamp:** {{ timestamp }}
+
+## Loop 1 Planning Report
+
+```markdown
+{{ planning_report_content }}
+```
+
+## Chunks Registered in State
+
+{% if chunks %}
+{% for c in chunks %}
+- **{{ c.chunk_id }}** — {{ c.title }} (status: {{ c.status }})
+  - scope: {{ c.scope }}
+  - dependencies: {{ c.dependencies | join(', ') if c.dependencies else 'none' }}
+{% endfor %}
+{% else %}
+- (no chunks registered yet — fill from planning report above)
+{% endif %}
+
+---
+
+## Your Instructions
+
+For **each chunk**, produce one implementation prompt in the format below.
+Prompts must be ordered by dependency (no prompt should depend on a later one).
+
+```markdown
+## Prompt for chunk: <chunk_id>
+### Chunk Title
+<title>
+
+### Scope
+<what to implement>
+
+### Context
+- Previous task: {{ prev_task_id }}
+- Branch: {{ branch }}
+- Dependencies: <list>
+
+### Implementation Steps
+1. ...
+2. ...
+
+### Tests to Add / Run
+- [ ] <test description>
+- [ ] ...
+
+### Constraints
+- Do NOT auto-commit.
+- Do NOT auto-apply patches or modify files outside scope.
+- Human implements in VS Code/Copilot.
+
+### Handoff Evidence for Loop 4
+After implementing, run: celeste-loop bundle run
+Provide: diffs, test results, log excerpts.
+```
+
+Produce all prompts now, one per chunk, in dependency order.

@@ -1,312 +1,272 @@
-# Celeste Loop v1 — Human-in-the-loop Relay Orchestrator (CLI)
+﻿# Celeste Loop â€” 4-Loop Human-in-the-Loop Relay Orchestrator (CLI)
 
-This repo includes **Celeste Loop v1**, a **repo-agnostic CLI** that standardizes and repeats the execution loop used to implement roadmap tasks with strong verification discipline.
+This repo contains **Celeste Loop**, a **repo-agnostic CLI** that orchestrates roadmap task execution through a structured **4-loop relay pipeline** with human-in-the-loop discipline.
 
-It is intentionally **not autonomous**: humans remain in control of implementation and sequencing decisions.
+It is intentionally **not autonomous**: humans remain in control of implementation, sequencing, and all commit decisions.
 
-## v1 Ready Note (2026-02-23)
+## v2 Architecture (4-Loop Relay)
 
-**What shipped in v1**
+### Loop 1 â€” Scoper / Chunker
+- Picks the next task from the backlog pointer
+- Reads task + roadmap/backlog snippet
+- Sanity-checks scope and prerequisites
+- Breaks task into independently implementable chunks
+- Generates planning report + handoff notes for Loop 2
 
-- End-to-end CLI loop: `init`, `task start`, `plan` (`plan sanity`, `plan triage`), `test <tier>`, `bundle review`, `note review --stdin`, `gate status` (`--json`), `status`, `close`.
-- Deterministic run artifacts under `.celeste-loop/runs/<run_id>/` including prompts, logs, test results, bundles, notes, and `RUN_REPORT.md`.
-- Gatekeeper enforcement for baseline, sanity, and conditional phase gate with explicit next-action guidance.
+### Loop 2 â€” Prompt Builder
+- Reads chunks + planning report
+- Sanity-checks chunk order and completeness
+- Writes one ordered implementation prompt per chunk
+- Includes tests to add/run per chunk
+- Generates `PROMPT_QUEUE.md` with sequenced links
 
-**Known limits (v1 scope)**
+### Loop 3 â€” Executioner (human implements in VS Code/Copilot)
+- Human reads next prompt and implements in VS Code/Copilot
+- CLI tracks which prompts are pending, in-progress, or implemented
+- Runs baseline/sanity/gate tests; results attached to prompt-run
+- Generates run bundle for Loop 4 review
 
-- No auto-apply of code changes, no auto-commit, and no roadmap reordering.
-- No direct LLM API integration; prompts/bundles are copy/paste by design.
-- Single-repo/local runtime focus (`.celeste-loop/`), no multi-repo orchestration in v1.
+### Loop 4 â€” Auditor / Verifier / Router
+- Reviews execution evidence (diffs, logs, test summaries)
+- Identifies gaps and routes:
+  - `loop1` â€” planning gaps
+  - `loop2` â€” prompt/test gaps
+  - `loop3` â€” implementation incomplete
+  - `human` â€” needs human decision
+  - `green` â€” all criteria satisfied; task can be closed
 
-**Override policy**
+**The CLI is an orchestrator and router only. It never auto-applies patches or auto-commits. Humans implement in VS Code/Copilot.**
 
-- Use `celeste-loop close --override --reason "..."` only when required gates are not fully satisfied but risk is understood and accepted by a human owner.
-- Every override must include a concrete rationale and be preserved in run artifacts (`RUN_REPORT.md` and notes).
-- Overrides are exception paths, not the default release path.
-
-## What this is
-
-Celeste Loop is a **dumb orchestrator**:
-
-- generates prompt files from templates
-- runs tests and captures logs
-- bundles diffs/logs/context into paste-ready review packages
-- enforces completion gates (baseline + sanity + conditional phase gate)
-- tracks state across iterations
-
-It helps run the loop: **Planner → VS Code/Copilot + Human → Tests → Auditor → (Sanity/Gate/Triage) → repeat**
-
-## What this is not
-
-- Not the RAG/grounding/policy platform
-- Not a code-writing bot
-- Not a roadmap decision-maker
-- Not an autonomous agent that applies patches or commits
-
-**The RAG/grounding/policy stack lives in the repo as the SUT (System Under Test).** Celeste Loop orchestrates changes and validation on whatever SUT it runs against.
+---
 
 ## Roles (canonical glossary)
 
-### Agent 1 — Loop Orchestrator (CLI)
+### Agent 1 â€” Loop Orchestrator CLI
+State machine, artifact plumbing, gates, routing, and reports.
 
-State machine, artifact plumbing, gates, and reports.
+### Loop 1 â€” Scoper/Chunker (LLM role)
+Produces planning reports and chunk breakdowns.
 
-### Agent 2 — Planner (LLM role)
+### Loop 2 â€” Prompt Builder (LLM role)
+Produces ordered, testable implementation prompts from the planning report.
 
-Produces VS Code/Copilot-ready implementation prompts.
+### Loop 3 â€” Executioner (Human + VS Code/Copilot)
+Applies code changes. Human is the sole authority.
 
-### Execution Surface — Human + VS Code/Copilot
+### Loop 4 â€” Auditor/Verifier/Router (LLM role)
+Reviews evidence, identifies gaps, routes to the appropriate loop.
 
-Applies code changes and runs commands (human is the authority).
+### SUT â€” System Under Test
+The repo being worked on. Not part of Agent 1.
 
-### Agent 3 — Auditor (LLM role)
+---
 
-Audits diffs/logs for correctness, risks, acceptance completeness, and produces the next prompt.
+## Installation
 
-### Agent 3b — Triage/QA (LLM role)
-
-Used when phase gate reveals many failures. Categorizes failures and produces Phase 1/Phase 2 realignment prompts.
-
-### SUT — System Under Test
-
-The repo being worked in (for example: Celeste RAG + grounding/policy enforcement + tests).
-
-## Installation (v1)
-
-Recommended stack:
-
-- Python 3.10+
-- Typer, Rich, PyYAML, Jinja2
-
-Install:
+Requires Python 3.10+, Typer, Rich, PyYAML, Jinja2.
 
 ```bash
 pip install -e .
 ```
 
-If `celeste-loop` is not on `PATH`, run commands via:
+---
+
+## Smoke Flow (full pipeline)
 
 ```bash
-python -m tools.celeste_loop.cli <command>
-```
-
-## Quick start
-
-### 1) Initialize scaffold
-
-```bash
+# 1. Initialize
 celeste-loop init
-```
 
-Creates `.celeste-loop/` with:
+# 2. (Optional) Set backlog pointer
+celeste-loop backlog set --file ROADMAP.md
 
-- `config.yaml` (test commands, gates)
-- `prompts/` (Jinja templates)
-- `state.json` (current run state)
-
-### 2) Start a task
-
-```bash
+# 3. Start a task
 celeste-loop task start 2.4.b --prev 2.4.a
-```
 
-### 3) Generate implementation prompt (Agent 2: Planner)
+# 4. Loop 1: Scope the task
+celeste-loop loop1 scope
+# â†’ Writes LOOP1_SCOPING_PROMPT.md  (paste into Scoper LLM)
+# â†’ Writes LOOP1_PLANNING_REPORT.md (skeleton to fill)
+# Human: paste LLM output into LOOP1_PLANNING_REPORT.md
 
-```bash
-celeste-loop plan
-```
+# 5. Loop 2: Build prompts
+celeste-loop loop2 build-prompts
+# â†’ Writes LOOP2_PROMPTBUILDER_PROMPT.md
+# â†’ Writes prompts/CHUNK_01_<id>.md ... per chunk
+# â†’ Writes PROMPT_QUEUE.md
 
-Output:
-
-- `.celeste-loop/runs/<run_id>/PROMPT_IMPL.md`
-
-Human checkpoint: paste `PROMPT_IMPL.md` into Planner role or directly into VS Code/Copilot, then implement changes manually.
-
-### 4) Run baseline tests
-
-```bash
+# 6. Loop 3: Execute (per chunk)
+celeste-loop loop3 next-prompt        # print next pending prompt path
+# Human: implement in VS Code/Copilot
+celeste-loop loop3 mark-implemented --prompt-id <id>
 celeste-loop test baseline
-```
-
-Stores logs and structured results under the current run.
-
-### 5) Bundle for audit (Agent 3: Auditor)
-
-```bash
-celeste-loop bundle review
-```
-
-Output:
-
-- `.celeste-loop/runs/<run_id>/bundles/review_<ts>/BUNDLE_REVIEW.md` (diff excerpt + logs excerpt + questions)
-- `.celeste-loop/runs/<run_id>/bundles/review_<ts>/PROMPT_REVIEW.md` (paste-ready)
-
-Human checkpoint: paste the review bundle into Auditor role. Save response:
-
-```bash
-celeste-loop note review --stdin
-# paste reviewer output, then Ctrl-D
-```
-
-### 6) Enforce gates (sanity + phase gate)
-
-Check what is missing:
-
-```bash
-celeste-loop gate status
-```
-
-Machine-readable gate output (CI-friendly):
-
-```bash
-celeste-loop gate status --json
-```
-
-If sanity is required/missing:
-
-```bash
-celeste-loop plan sanity
 celeste-loop test sanity
-celeste-loop bundle review
-```
+celeste-loop bundle run               # bundle diff+logs for Loop 4
 
-If phase gate is required (touched policy/infra/retrieval, or reviewer asks):
+# 7. Loop 4: Review and route
+celeste-loop loop4 review
+# â†’ Writes LOOP4_REVIEW_BUNDLE.md + PROMPT_LOOP4_REVIEW.md
+# Human: paste PROMPT_LOOP4_REVIEW.md into Auditor LLM
+echo "ROUTING: green\nREASONS: all gates pass\nREQUIRED_ACTIONS: none" | celeste-loop note loop4 --stdin
 
-```bash
-celeste-loop test gate
-```
+# 8. Check routing
+celeste-loop route status
 
-If gate fails heavily (legacy failures), generate triage prompt:
-
-```bash
-celeste-loop plan triage
-```
-
-Human checkpoint: apply fixes in VS Code/Copilot iteratively, rerun gate, rebundle for audit.
-
-### 7) Close the task (only if DoD is satisfied)
-
-```bash
+# 9. Close (requires loop4 green + gates satisfied)
 celeste-loop close
 ```
 
-Outputs:
+---
 
-- `RUN_REPORT.md` for the run
+## CLI Reference
 
-### 8) One-glance run status
+### Top-level
 
-```bash
-celeste-loop status
-```
+| Command | Description |
+|---|---|
+| `celeste-loop init` | Initialize `.celeste-loop/` runtime workspace |
+| `celeste-loop status` | Show active run + loop status |
+| `celeste-loop recover` | Repair state.json from artifacts |
+| `celeste-loop test <tier>` | Run baseline/sanity/gate tests |
+| `celeste-loop close` | Close run (requires loop4 green + gates) |
 
-### 9) Verbose diagnostics (for troubleshooting)
+### Backlog
 
-```bash
-celeste-loop -v init
-```
+| Command | Description |
+|---|---|
+| `celeste-loop backlog set --file <path>` | Set backlog/roadmap file pointer |
 
-### 10) Recover inconsistent state
+### Task
 
-```bash
-celeste-loop recover
-```
+| Command | Description |
+|---|---|
+| `celeste-loop task next` | Show next task from backlog |
+| `celeste-loop task start <ID> --prev <PREV>` | Start a new task run |
 
-Options:
+### Loop 1
 
-- `celeste-loop recover --run-id <run_id>` to force a specific active run.
-- `celeste-loop recover --clear-active` to clear the active run pointer.
+| Command | Description |
+|---|---|
+| `celeste-loop loop1 scope` | Generate scoping prompt + planning report skeleton |
 
-## Folder layout
+### Loop 2
+
+| Command | Description |
+|---|---|
+| `celeste-loop loop2 build-prompts` | Build ordered prompt queue from planning report |
+
+### Loop 3
+
+| Command | Description |
+|---|---|
+| `celeste-loop loop3 next-prompt` | Print path of next pending prompt |
+| `celeste-loop loop3 mark-implemented --prompt-id <id>` | Mark prompt as implemented |
+
+### Loop 4
+
+| Command | Description |
+|---|---|
+| `celeste-loop loop4 review` | Generate Loop4 review bundle + auditor prompt |
+
+### Notes / Routing
+
+| Command | Description |
+|---|---|
+| `celeste-loop note loop4 --stdin` | Store Loop4 auditor output, extract routing |
+| `celeste-loop note review --stdin` | Store reviewer note (legacy) |
+| `celeste-loop route status` | Show latest Loop4 routing decision |
+
+### Bundle
+
+| Command | Description |
+|---|---|
+| `celeste-loop bundle run` | Bundle diff+logs at the prompt-run level |
+| `celeste-loop bundle review` | Bundle legacy task-level review package |
+
+### Gate
+
+| Command | Description |
+|---|---|
+| `celeste-loop gate status` | Show baseline/sanity/phase-gate + loop4 status |
+| `celeste-loop gate status --json` | Machine-readable gate status |
+
+---
+
+## Runtime Folder Layout
 
 ```text
-.celeste-loop/
+.celeste-loop/                  (untracked; added to .gitignore automatically)
   config.yaml
   state.json
   prompts/
-    planner_impl.md.j2
-    reviewer_audit.md.j2
-    sanity_tests.md.j2
-    triage_plan.md.j2
+    loop1_scoping.md.j2
+    loop2_promptbuilder.md.j2
+    loop3_execution_handoff.md.j2
+    loop4_auditor_router.md.j2
+    loop4_audit_plan.md.j2
+    loop2_tests_only.md.j2
+    planner_impl.md.j2          (legacy)
+    reviewer_audit.md.j2        (legacy)
+    sanity_tests.md.j2          (legacy)
+    triage_plan.md.j2           (legacy)
   runs/
     <run_id>/
+      LOOP1_SCOPING_PROMPT.md
+      LOOP1_PLANNING_REPORT.md
+      LOOP2_PROMPTBUILDER_PROMPT.md
+      PROMPT_QUEUE.md
+      prompts/
+        CHUNK_01_<chunk_id>.md
+        ...
       logs/
       results/
+      PROMPT_LOOP4_REVIEW.md
       bundles/
+        run_<prompt_id>_<ts>/BUNDLE_RUN.md
+        loop4_review_<ts>/LOOP4_REVIEW_BUNDLE.md
       notes/
-      PROMPT_IMPL.md
-      PROMPT_SANITY.md
-      PROMPT_TRIAGE.md
+        loop4_<ts>.md
       RUN_REPORT.md
 ```
 
-## Gates and Definition of Done (DoD)
+## State Model (`.celeste-loop/state.json`)
 
-A task is done when:
+Key fields:
 
-- baseline tests are green
-- sanity tests required by config are green
-- phase gate is green **if triggered** (for example touched `policy/`, `grounding/`, `retrieval/`)
-- reviewer risks are addressed or explicitly accepted (recorded)
+```json
+{
+  "backlog": { "path": "ROADMAP.md", "cursor": null, "tasks": [] },
+  "active_task": { "id": "2.4.b", "prev_id": "2.4.a", "status": "loop4_green" },
+  "chunks": [{ "chunk_id": "chunk-1", "title": "...", "status": "pending" }],
+  "loop1": { "planning_report_path": "...", "scoping_prompt_path": "..." },
+  "loop2": { "prompt_queue": [...], "prompt_queue_path": "..." },
+  "loop3": { "current_prompt_id": "p01-...", "runs": [...] },
+  "loop4": { "decisions": [{ "routing": "green", "reasons": "...", ... }] }
+}
+```
 
-### Special edge-case sanity requirement (recommended)
+## Gates and Definition of Done
 
-If retrieval can return **0 chunks**, sanity should include a test asserting:
+A task may only be closed when:
 
-- no hallucination
-- explicit “not found in file”
-- next-step guidance (upload more files / rephrase)
-- closed/internal data caveat
+1. **Baseline tests** pass (always required)
+2. **Sanity tests** pass (if `gates.require_sanity: true` in config)
+3. **Phase gate** passes (if changed files match `gates.phase_prefixes`)
+4. **Loop 4 greenlights** the task (routing = `green`)
 
-## Human checkpoints (hard stops)
+Use `celeste-loop close --override --reason "..."` only when all four cannot be met and risk is understood and accepted by a human owner.
 
-Celeste Loop requires human intervention for:
+## Safety
 
-- applying code changes (never automated)
-- roadmap sequencing changes (never automated)
-- semantic judgment on ambiguous behavior (record decisions)
-- closing a task (DoD + human acknowledgment)
+- `.celeste-loop/` is automatically added to `.gitignore` on `init`
+- Bundle/log content is redacted for common secret patterns (API keys, tokens, bearer headers)
+- The CLI never edits or commits code
 
-## Config essentials (`.celeste-loop/config.yaml`)
+## What this is NOT
 
-Configure:
+- Not a code-writing bot
+- Not a roadmap decision-maker
+- Not an autonomous agent that applies patches or commits
+- Not the RAG/grounding/policy platform (that lives in the SUT repo)
 
-- test commands for baseline/sanity/gate
-- touched paths that trigger phase gate
-- sanity registry (logical test names to commands)
-- artifact excerpt limits for bundles
-
-## Common usage patterns
-
-### Fast iterate
-
-- baseline test
-- review bundle
-- sanity plan
-- sanity test
-- review bundle
-- close
-
-### Hardened system / legacy failures
-
-- gate test
-- triage plan
-- Phase 1 mechanical fixes
-- gate test
-- Phase 2 semantic fixes
-- gate test
-- close
-
-## Why this design
-
-- Keeps intelligence in specialized relay roles (Planner/Auditor/Triage)
-- Keeps the orchestrator simple and reliable (no code edits)
-- Preserves safety/grounding hardening: update tests to match correct behavior, not weaken enforcement
-
-## Contributing (v1)
-
-- Keep Agent 1 repo-agnostic
-- Add new gates as config + status checks, not autonomous behavior
-- Prefer improving templates and bundles over adding auto-editing
-
-See [docs/OPERATING_GUIDE.md](docs/OPERATING_GUIDE.md), [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md), and [docs/SYSTEM_DESIGN.md](docs/SYSTEM_DESIGN.md) for operational and design details.
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) and [docs/OPERATING_GUIDE.md](docs/OPERATING_GUIDE.md) for further detail.

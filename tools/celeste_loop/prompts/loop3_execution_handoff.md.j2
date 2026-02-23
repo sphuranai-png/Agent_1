@@ -1,0 +1,76 @@
+# Loop 3 — Execution Prompt
+
+**Chunk:** {{ chunk.chunk_id if chunk is defined else "N/A" }} ({{ chunk_index if chunk_index is defined else "?" }}/{{ chunk_total if chunk_total is defined else "?" }})
+
+## Task Metadata
+
+- **task_id:** {{ task_id }}
+- **run_id:** {{ run_id }}
+- **prompt_id:** p{{ "%02d"|format(chunk_index if chunk_index is defined else 1) }}-{{ chunk.chunk_id | replace("/", "-") | replace(" ", "-") if chunk is defined else "unknown" }}
+- **branch:** {{ branch }}
+- **timestamp:** {{ timestamp }}
+
+## Chunk Title
+
+{{ chunk.title if chunk is defined else "(see planning report)" }}
+
+## Scope
+
+{{ chunk.scope if chunk is defined else "(see planning report)" }}
+
+## Dependencies
+
+{% if chunk is defined and chunk.dependencies %}
+{% for dep in chunk.dependencies %}
+- {{ dep }}
+{% endfor %}
+{% else %}
+- (none)
+{% endif %}
+
+## Current Changed Files
+
+{% if changed_files %}
+{% for f in changed_files %}
+- {{ f }}
+{% endfor %}
+{% else %}
+- (none)
+{% endif %}
+
+---
+
+## Implementation Instructions
+
+Implement the scope above using VS Code / Copilot.
+
+### Constraints
+
+- Do NOT auto-commit. Human is the authority on all commits.
+- Do NOT auto-apply patches or modify files outside this chunk's scope.
+- Do NOT modify test configuration or CI pipelines without explicit instructions.
+- Keep changes minimal and verifiable.
+
+### After Implementing
+
+1. Run: `celeste-loop test baseline`
+2. Run: `celeste-loop test sanity` (if configured)
+3. Run: `celeste-loop bundle run`
+4. Run: `celeste-loop loop3 mark-implemented --prompt-id <PROMPT_ID>`
+
+### Handover Evidence to Provide to Loop 4
+
+- All changed file diffs
+- Test result summaries (baseline / sanity / gate)
+- Log excerpts
+- Any documentation or config changes made
+
+---
+
+## Loop 1 Planning Report Reference
+
+{% if loop1_planning_report_path %}
+See: `{{ loop1_planning_report_path }}`
+{% else %}
+(not available)
+{% endif %}
